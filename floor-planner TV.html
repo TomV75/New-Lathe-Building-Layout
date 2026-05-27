@@ -1,0 +1,1554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shop Floor Planner — distance-aware</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    margin: 0;
+    padding: 16px;
+    background: #f3f4f6;
+    color: #1f2937;
+  }
+  .app {
+    display: flex;
+    gap: 16px;
+    max-width: 1500px;
+    margin: 0 auto;
+    align-items: flex-start;
+  }
+  .canvas-area {
+    flex: 1;
+    background: white;
+    border-radius: 8px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    min-width: 0;
+  }
+  .side {
+    width: 340px;
+    background: white;
+    border-radius: 8px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    flex-shrink: 0;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px 0; font-weight: 700; }
+  .sub { color: #6b7280; font-size: 12px; margin: 0 0 14px 0; }
+  .toolbar { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  button {
+    padding: 6px 12px;
+    border: 1px solid #d1d5db;
+    background: white;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    color: #374151;
+    transition: all 0.1s;
+  }
+  button:hover { background: #f9fafb; border-color: #9ca3af; }
+  button.primary { background: #2563eb; color: white; border-color: #2563eb; }
+  button.primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+  button.teal { background: #0d9488; color: white; border-color: #0d9488; }
+  button.teal:hover { background: #0f766e; border-color: #0f766e; }
+  button.amber { background: #d97706; color: white; border-color: #d97706; }
+  button.amber:hover { background: #b45309; border-color: #b45309; }
+  button.danger { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+  button.danger:hover { background: #fecaca; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.toggle.on { background: #dbeafe; border-color: #93c5fd; color: #1e40af; }
+
+  .add-panel {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+  .add-panel.open { display: flex; }
+  .add-panel label { color: #6b7280; }
+  .add-panel input {
+    padding: 5px 8px;
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+    font-size: 12px;
+    font-family: inherit;
+    color: #1f2937;
+  }
+  .add-panel input[type="text"] { width: 64px; }
+  .add-panel input[type="number"] { width: 64px; }
+
+  .svg-wrap { width: 100%; overflow-x: auto; }
+  svg {
+    display: block;
+    background: #fafaf9;
+    user-select: none;
+    touch-action: none;
+    max-width: 100%;
+    height: auto;
+  }
+  .machine { cursor: grab; }
+  .machine.dragging { cursor: grabbing; }
+  .machine text { pointer-events: none; }
+
+  .legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  .section-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #9ca3af;
+    margin: 14px 0 6px 0;
+  }
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 0;
+    font-size: 13px;
+  }
+  .info-label { color: #6b7280; }
+  .info-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    margin-bottom: 2px;
+  }
+  .item-row:hover { background: #f3f4f6; }
+  .item-row.active { background: #eff6ff; border-left: 3px solid #2563eb; padding-left: 5px; }
+  .item-row .name { font-weight: 600; }
+  .item-row .dims { color: #6b7280; font-size: 11px; margin-left: 8px; }
+
+  .empty {
+    text-align: center;
+    color: #9ca3af;
+    font-size: 12px;
+    padding: 20px 0;
+  }
+
+  .keymap {
+    font-size: 11px;
+    color: #9ca3af;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #f3f4f6;
+    line-height: 1.7;
+  }
+  .keymap kbd {
+    background: #f3f4f6;
+    border: 1px solid #d1d5db;
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-family: ui-monospace, "SF Mono", monospace;
+    font-size: 10px;
+    color: #374151;
+  }
+
+  @media (max-width: 900px) {
+    .app { flex-direction: column; }
+    .side { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="canvas-area">
+    <h1>Shop Floor Planner</h1>
+    <p class="sub">
+      Two buildings stacked: Building B (Z-step, 70&times;48 ft) on top, Building A (82&times;49 ft L-shape with 6&times;36 ft notch) on bottom &mdash; east walls aligned. A faint dashed line marks the 44-ft shared interior wall (FYI: removable later). Drag items to position. Select an item to see distances to walls and other items.
+      &nbsp;&nbsp;<span class="legend-dot" style="background:#2563eb;"></span>lathe
+      &nbsp;<span class="legend-dot" style="background:#0d9488;"></span>workbench
+      &nbsp;<span class="legend-dot" style="background:#d97706;"></span>misc
+    </p>
+
+    <div class="toolbar">
+      <button class="primary" id="btnAddLathe">+ Add lathe</button>
+      <button class="teal" id="btnAddWorkbench">+ Add workbench</button>
+      <button class="amber" id="btnAddMisc">+ Add other</button>
+      <button id="btnDelete" class="danger" disabled>Delete selected</button>
+      <button id="btnSaveAs">Save layout…</button>
+      <button id="btnReset">Reset fleet</button>
+      <button id="btnClear">Clear all</button>
+      <button id="btnSnap" class="toggle on">Snap 1 ft: on</button>
+      <button id="btnGrid" class="toggle on">Grid: on</button>
+      <button id="btnDistAll" class="toggle">Distances for all: off</button>
+    </div>
+
+    <div class="add-panel" id="addPanel">
+      <label>Name <input id="newName" type="text" placeholder="L9"></label>
+      <label>W <input id="newW" type="number" min="1" max="40" step="0.5" value="10"> ft</label>
+      <label>D <input id="newD" type="number" min="1" max="40" step="0.5" value="6"> ft</label>
+      <button class="primary" id="btnConfirmAdd">Add</button>
+      <button id="btnCancelAdd">Cancel</button>
+    </div>
+
+    <div class="svg-wrap">
+      <svg id="svg" viewBox="-40 -520 900 1080" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="section-title">Selected</div>
+    <div id="selPanel">
+      <div class="empty">Nothing selected. Click an item.</div>
+    </div>
+
+    <div class="section-title">Items <span id="itemCount" style="color:#9ca3af;font-weight:400;text-transform:none;letter-spacing:0;"></span></div>
+    <div id="itemList">
+      <div class="empty">No items yet. Use the buttons above.</div>
+    </div>
+
+    <div class="section-title">Saved layouts <span id="savedCount" style="color:#9ca3af;font-weight:400;text-transform:none;letter-spacing:0;"></span></div>
+    <div id="savedList">
+      <div class="empty">No saved layouts. Use "Save layout…" to create one.</div>
+    </div>
+
+    <div class="keymap">
+      <div><kbd>Click</kbd> select &nbsp; <kbd>Drag</kbd> move &nbsp; <kbd>↑↓←→</kbd> nudge 1 ft</div>
+      <div><kbd>Shift+↑↓←→</kbd> nudge 0.5 ft &nbsp; <kbd>R</kbd> rotate 90° &nbsp; <kbd>Del</kbd> delete &nbsp; <kbd>Esc</kbd> deselect</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// =========================================================================
+// Geometry — everything in feet; pixels = feet * PX_PER_FT
+// =========================================================================
+const PX_PER_FT = 10;
+// ---------------------------------------------------------------------------
+// Building A: original L-shape, 82 × 49 with 36 × 6 notch top-left.
+// ---------------------------------------------------------------------------
+const A_W = 82, A_H = 49;
+const A_NOTCH_W = 36, A_NOTCH_H = 6;
+
+// ---------------------------------------------------------------------------
+// Building B: Z-step (stairstep) — separate structure, stacked ABOVE Building
+// A (centered horizontally) with a vertical gap. Top portion (46 × 23) is
+// offset LEFT of the bottom portion (44 × 25); the bottom portion's right
+// side sticks out 24 ft past the top.
+// ---------------------------------------------------------------------------
+const B_TOP_W = 46, B_TOP_H = 23;
+const B_BOTTOM_W = 44, B_BOTTOM_H = 25;
+const B_LEFT_OVERHANG  = 26;                                 // top extends 26 left of bottom
+const B_RIGHT_OVERHANG = B_BOTTOM_W - (B_TOP_W - B_LEFT_OVERHANG);  // = 24
+const B_TOTAL_W = B_LEFT_OVERHANG + B_BOTTOM_W;              // = 70
+const B_TOTAL_H = B_TOP_H + B_BOTTOM_H;                      // = 48
+
+// Vertical stack: Building B sits ABOVE Building A. Building A stays at y=0
+// (so existing saved item positions in localStorage continue to work). Building
+// B uses a negative y offset so its bottom edge sits exactly on A's top edge
+// (y=0). Horizontally, B is east-aligned with A so the east walls form one
+// continuous line. The two buildings share a 44-ft interior wall along y=0 —
+// drawn as a faint dashed "FYI wall" in render().
+const GAP_BETWEEN_BUILDINGS = 0;                             // ft — buildings share a wall along y=0
+const B_OFFSET_X = A_W - B_TOTAL_W;                          // = 12, east-aligned (B east wall == A east wall)
+const B_OFFSET_Y = -(B_TOTAL_H + GAP_BETWEEN_BUILDINGS);     // = -48 (B sits directly on top of A)
+
+// Buildings list — each entry describes a polygon outline, its axis-aligned
+// bounding box, and any exclusion rects (regions inside the bbox that are
+// NOT part of the usable interior, e.g. notches/cutouts).
+const BUILDINGS = [
+  {
+    name: 'A',
+    poly: [
+      [0, A_NOTCH_H], [A_NOTCH_W, A_NOTCH_H], [A_NOTCH_W, 0],
+      [A_W, 0], [A_W, A_H], [0, A_H]
+    ],
+    bbox: { x: 0, y: 0, w: A_W, h: A_H },
+    exclusions: [{ x: 0, y: 0, w: A_NOTCH_W, h: A_NOTCH_H }]
+  },
+  {
+    name: 'B',
+    poly: [
+      [B_OFFSET_X,                       B_OFFSET_Y],
+      [B_OFFSET_X + B_TOP_W,             B_OFFSET_Y],
+      [B_OFFSET_X + B_TOP_W,             B_OFFSET_Y + B_TOP_H],
+      [B_OFFSET_X + B_TOTAL_W,           B_OFFSET_Y + B_TOP_H],
+      [B_OFFSET_X + B_TOTAL_W,           B_OFFSET_Y + B_TOTAL_H],
+      [B_OFFSET_X + B_LEFT_OVERHANG,     B_OFFSET_Y + B_TOTAL_H],
+      [B_OFFSET_X + B_LEFT_OVERHANG,     B_OFFSET_Y + B_TOP_H],
+      [B_OFFSET_X,                       B_OFFSET_Y + B_TOP_H]
+    ],
+    bbox: { x: B_OFFSET_X, y: B_OFFSET_Y, w: B_TOTAL_W, h: B_TOTAL_H },
+    exclusions: [
+      // Top-right cutout (right of top portion, above bottom portion)
+      { x: B_OFFSET_X + B_TOP_W,         y: B_OFFSET_Y,             w: B_RIGHT_OVERHANG, h: B_TOP_H },
+      // Bottom-left cutout (left of bottom portion, below top portion)
+      { x: B_OFFSET_X,                   y: B_OFFSET_Y + B_TOP_H,   w: B_LEFT_OVERHANG,  h: B_BOTTOM_H }
+    ]
+  }
+];
+
+// Combined placement region — treats A + B as one floor plan so items can sit
+// across the shared (temporary) wall at y=0. The exclusions cover the open-air
+// gaps around the buildings + A's notch. The shared wall itself is intentionally
+// NOT excluded — items are free to straddle it.
+const COMBINED_BUILDING = {
+  name: 'Combined',
+  bbox: { x: 0, y: B_OFFSET_Y, w: A_W, h: A_H - B_OFFSET_Y },
+  exclusions: [
+    // Open air west of B's top rect (x in [0, B_OFFSET_X], y in B's top zone)
+    { x: 0,
+      y: B_OFFSET_Y,
+      w: B_OFFSET_X,
+      h: B_TOP_H },
+    // Step cutout east of B's top rect (x past B's top-right, y in top zone)
+    { x: B_OFFSET_X + B_TOP_W,
+      y: B_OFFSET_Y,
+      w: A_W - (B_OFFSET_X + B_TOP_W),
+      h: B_TOP_H },
+    // Open air west of B's bottom rect (x in [0, bottom-left], y in B's bottom zone)
+    { x: 0,
+      y: B_OFFSET_Y + B_TOP_H,
+      w: B_OFFSET_X + B_LEFT_OVERHANG,
+      h: B_BOTTOM_H },
+    // A's notch
+    { x: 0,
+      y: 0,
+      w: A_NOTCH_W,
+      h: A_NOTCH_H }
+  ]
+};
+
+// Backward-compat aliases — many existing call sites reference these.
+const BUILDING_W = A_W;
+const BUILDING_H = A_H;
+const NOTCH_W    = A_NOTCH_W;
+const NOTCH_H    = A_NOTCH_H;
+const BUILDING_POLY = BUILDINGS[0].poly;
+
+// Wall segments — used for distance-to-wall computation.
+// 'h' segment: at y = c, x in [a, b].  'v' segment: at x = c, y in [a, b].
+// Each wall is tagged with the building it belongs to so machines only "see"
+// walls of their own building when distance lines are drawn.
+const WALLS = [
+  // ---- Building A (L-shape) ----
+  { building: 'A', kind: 'h', y: A_NOTCH_H, xa: 0, xb: A_NOTCH_W, label: 'A notch bottom' },
+  { building: 'A', kind: 'v', x: A_NOTCH_W, ya: 0, yb: A_NOTCH_H, label: 'A notch right'  },
+  { building: 'A', kind: 'h', y: 0,         xa: A_NOTCH_W, xb: A_W, label: 'A north' },
+  { building: 'A', kind: 'v', x: A_W,       ya: 0, yb: A_H, label: 'A east'  },
+  { building: 'A', kind: 'h', y: A_H,       xa: 0, xb: A_W, label: 'A south' },
+  { building: 'A', kind: 'v', x: 0,         ya: A_NOTCH_H, yb: A_H, label: 'A west' },
+
+  // ---- Building B (Z-step) ----
+  // Polygon clockwise from top-left, with vertical offset B_OFFSET_Y applied.
+  { building: 'B', kind: 'h', y: B_OFFSET_Y,                 xa: B_OFFSET_X,                   xb: B_OFFSET_X + B_TOP_W,           label: 'B north' },
+  { building: 'B', kind: 'v', x: B_OFFSET_X + B_TOP_W,       ya: B_OFFSET_Y,                   yb: B_OFFSET_Y + B_TOP_H,           label: 'B inner east' },
+  { building: 'B', kind: 'h', y: B_OFFSET_Y + B_TOP_H,       xa: B_OFFSET_X + B_TOP_W,         xb: B_OFFSET_X + B_TOTAL_W,         label: 'B step north' },
+  { building: 'B', kind: 'v', x: B_OFFSET_X + B_TOTAL_W,     ya: B_OFFSET_Y + B_TOP_H,         yb: B_OFFSET_Y + B_TOTAL_H,         label: 'B east' },
+  { building: 'B', kind: 'h', y: B_OFFSET_Y + B_TOTAL_H,     xa: B_OFFSET_X + B_LEFT_OVERHANG, xb: B_OFFSET_X + B_TOTAL_W,         label: 'B south' },
+  { building: 'B', kind: 'v', x: B_OFFSET_X + B_LEFT_OVERHANG, ya: B_OFFSET_Y + B_TOP_H,       yb: B_OFFSET_Y + B_TOTAL_H,         label: 'B inner west' },
+  { building: 'B', kind: 'h', y: B_OFFSET_Y + B_TOP_H,       xa: B_OFFSET_X,                   xb: B_OFFSET_X + B_LEFT_OVERHANG,   label: 'B step south' },
+  { building: 'B', kind: 'v', x: B_OFFSET_X,                 ya: B_OFFSET_Y,                   yb: B_OFFSET_Y + B_TOP_H,           label: 'B west' }
+];
+
+// =========================================================================
+// State
+// =========================================================================
+// Default fleet — drag anywhere you want. Two-row, center-aisle layout:
+//   Row A (L1–L8)   at y=12, with workbenches WB1–WB8 above at y=7
+//   Row B (L9–L14)  at y=30, with workbenches WB9–WB14 below at y=39
+// Workbenches are 5 ft wide × 3 ft deep (the user's "3 by 5") and centered
+// over/under their matching lathe. Press R while a workbench is selected
+// to rotate to a 3×5 vertical orientation.
+const STARTING_FLEET = [
+  // ----- Row A workbenches (above machines, between notch and row A) -----
+  { name: 'WB1', type: 'workbench', x:  3, y:  7, w: 5, d: 3 },
+  { name: 'WB2', type: 'workbench', x: 12, y:  7, w: 5, d: 3 },
+  { name: 'WB3', type: 'workbench', x: 20, y:  7, w: 5, d: 3 },
+  { name: 'WB4', type: 'workbench', x: 30, y:  7, w: 5, d: 3 },
+  { name: 'WB5', type: 'workbench', x: 41, y:  7, w: 5, d: 3 },
+  { name: 'WB6', type: 'workbench', x: 51, y:  7, w: 5, d: 3 },
+  { name: 'WB7', type: 'workbench', x: 61, y:  7, w: 5, d: 3 },
+  { name: 'WB8', type: 'workbench', x: 72, y:  7, w: 5, d: 3 },
+  // ----- Row A machines (L1–L8) -----
+  { name: 'L1',  type: 'lathe',     x:  1, y: 12, w: 10, d: 6 },
+  { name: 'L2',  type: 'lathe',     x: 11, y: 12, w:  8, d: 6 },
+  { name: 'L3',  type: 'lathe',     x: 19, y: 12, w:  8, d: 6 },
+  { name: 'L4',  type: 'lathe',     x: 27, y: 12, w: 12, d: 7 },
+  { name: 'L5',  type: 'lathe',     x: 39, y: 12, w: 10, d: 6 },
+  { name: 'L6',  type: 'lathe',     x: 49, y: 12, w: 10, d: 6 },
+  { name: 'L7',  type: 'lathe',     x: 59, y: 12, w: 10, d: 6 },
+  { name: 'L8',  type: 'lathe',     x: 69, y: 12, w: 12, d: 7 },
+  // ----- Row B machines (L9–L14), centered horizontally -----
+  { name: 'L9',  type: 'lathe',     x:  7, y: 30, w: 11, d: 6 },
+  { name: 'L10', type: 'lathe',     x: 18, y: 30, w: 11, d: 6 },
+  { name: 'L11', type: 'lathe',     x: 29, y: 30, w: 11, d: 6 },
+  { name: 'L12', type: 'lathe',     x: 40, y: 30, w: 11, d: 6 },
+  { name: 'L13', type: 'lathe',     x: 51, y: 30, w: 10, d: 6 },
+  { name: 'L14', type: 'lathe',     x: 61, y: 30, w: 13, d: 6 },
+  // ----- Row B workbenches (below machines, toward south wall) -----
+  { name: 'WB9',  type: 'workbench', x: 10, y: 39, w: 5, d: 3 },
+  { name: 'WB10', type: 'workbench', x: 21, y: 39, w: 5, d: 3 },
+  { name: 'WB11', type: 'workbench', x: 32, y: 39, w: 5, d: 3 },
+  { name: 'WB12', type: 'workbench', x: 43, y: 39, w: 5, d: 3 },
+  { name: 'WB13', type: 'workbench', x: 53, y: 39, w: 5, d: 3 },
+  { name: 'WB14', type: 'workbench', x: 64, y: 39, w: 5, d: 3 }
+];
+
+// ---------- Persistence (localStorage) -----------------------------------
+// Auto-saves the current layout so reloads keep your work. Also supports
+// named snapshots so you can keep multiple layouts.
+const LS_CURRENT = 'floorPlanner.v1.current';
+const LS_NAMED   = 'floorPlanner.v1.named';
+
+function persistCurrent() {
+  try { localStorage.setItem(LS_CURRENT, JSON.stringify(items)); } catch (e) {}
+}
+function loadCurrent() {
+  try {
+    const raw = localStorage.getItem(LS_CURRENT);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.length) return null;
+    return parsed;
+  } catch (e) { return null; }
+}
+function getNamedSaves() {
+  try {
+    const raw = localStorage.getItem(LS_NAMED);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) { return {}; }
+}
+function setNamedSaves(obj) {
+  try { localStorage.setItem(LS_NAMED, JSON.stringify(obj)); } catch (e) {}
+}
+function saveNamedSnapshot(name) {
+  const saves = getNamedSaves();
+  saves[name] = { items: items.map(i => ({ ...i })), savedAt: Date.now() };
+  setNamedSaves(saves);
+}
+function loadNamedSnapshot(name) {
+  const saves = getNamedSaves();
+  if (!saves[name]) return false;
+  const restored = saves[name].items.map((m, i) => ({ ...m, id: i + 1 }));
+  items = restored;
+  nextId = items.length + 1;
+  selectedId = null;
+  hiddenDist.clear();
+  persistCurrent();
+  return true;
+}
+function deleteNamedSnapshot(name) {
+  const saves = getNamedSaves();
+  delete saves[name];
+  setNamedSaves(saves);
+}
+
+// Initial items — restore last session if present, otherwise the fleet.
+const _persisted = loadCurrent();
+let items = _persisted
+  ? _persisted.map((m, i) => ({ ...m, id: i + 1 }))
+  : STARTING_FLEET.map((m, i) => ({ id: i + 1, ...m }));
+let selectedId = null;
+let nextId = items.length + 1;
+let snap = true;
+let showGrid = true;
+let showAllDistances = false;
+
+// Hidden distance lines, scoped per item. Keys look like:
+//   "wall:<dir>"               e.g. "wall:up"
+//   "item:<otherId>:<dir>"     e.g. "item:5:right"
+const hiddenDist = new Map(); // Map<itemId, Set<string>>
+function hiddenSetFor(id) {
+  if (!hiddenDist.has(id)) hiddenDist.set(id, new Set());
+  return hiddenDist.get(id);
+}
+function isDistHidden(itemId, key) {
+  return hiddenDist.has(itemId) && hiddenDist.get(itemId).has(key);
+}
+function hideDist(itemId, key) {
+  hiddenSetFor(itemId).add(key);
+}
+function clearHidden(itemId) {
+  hiddenDist.delete(itemId);
+}
+
+// =========================================================================
+// SVG helpers
+// =========================================================================
+const svg = document.getElementById('svg');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function ft2px(v) { return v * PX_PER_FT; }
+
+function el(tag, attrs) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+// =========================================================================
+// Distance helpers
+// =========================================================================
+// Returns perpendicular clearance from rect to wall segment, or null if the
+// machine doesn't "see" the wall (projection falls off the segment).
+// Rect: {x, y, w, d}. Returns {dist, fromX, fromY, toX, toY} in ft.
+function rectToWall(rect, wall) {
+  const rx1 = rect.x, ry1 = rect.y;
+  const rx2 = rect.x + rect.w, ry2 = rect.y + rect.d;
+  if (wall.kind === 'h') {
+    // horizontal wall at y = wall.y, x ∈ [xa, xb]
+    // overlap range of rect x with wall x range
+    const ox1 = Math.max(rx1, wall.xa);
+    const ox2 = Math.min(rx2, wall.xb);
+    if (ox2 < ox1) return null;
+    const midX = (ox1 + ox2) / 2;
+    let dist, fromY;
+    if (wall.y <= ry1) { dist = ry1 - wall.y; fromY = ry1; }
+    else if (wall.y >= ry2) { dist = wall.y - ry2; fromY = ry2; }
+    else return { dist: 0, fromX: midX, fromY: wall.y, toX: midX, toY: wall.y };
+    return { dist, fromX: midX, fromY, toX: midX, toY: wall.y };
+  } else {
+    const oy1 = Math.max(ry1, wall.ya);
+    const oy2 = Math.min(ry2, wall.yb);
+    if (oy2 < oy1) return null;
+    const midY = (oy1 + oy2) / 2;
+    let dist, fromX;
+    if (wall.x <= rx1) { dist = rx1 - wall.x; fromX = rx1; }
+    else if (wall.x >= rx2) { dist = wall.x - rx2; fromX = rx2; }
+    else return { dist: 0, fromX: wall.x, fromY: midY, toX: wall.x, toY: midY };
+    return { dist, fromX, fromY: midY, toX: wall.x, toY: midY };
+  }
+}
+
+// Closest visible walls for a machine, deduplicated by direction (one above,
+// below, left, right). Picks the smallest distance in each direction. Only
+// considers walls of the rect's own building so machines don't draw lines
+// across the gap to the other building.
+function closestWallsByDir(rect) {
+  const dirs = { up: null, down: null, left: null, right: null };
+  const myBuilding = findBuildingForRect(rect).name;
+  for (const w of WALLS) {
+    if (w.building !== myBuilding) continue;
+    const r = rectToWall(rect, w);
+    if (!r) continue;
+    let dir;
+    if (w.kind === 'h') dir = (w.y <= rect.y) ? 'up' : 'down';
+    else dir = (w.x <= rect.x) ? 'left' : 'right';
+    if (!dirs[dir] || r.dist < dirs[dir].dist) {
+      dirs[dir] = { ...r, label: w.label };
+    }
+  }
+  return dirs;
+}
+
+// Edge-to-edge gap between two rectangles. Returns 0 if overlapping.
+// Also returns the segment endpoints for drawing.
+function rectToRect(a, b) {
+  const ax1 = a.x, ay1 = a.y, ax2 = a.x + a.w, ay2 = a.y + a.d;
+  const bx1 = b.x, by1 = b.y, bx2 = b.x + b.w, by2 = b.y + b.d;
+  const dx = Math.max(0, Math.max(bx1 - ax2, ax1 - bx2));
+  const dy = Math.max(0, Math.max(by1 - ay2, ay1 - by2));
+  const dist = Math.hypot(dx, dy);
+  // endpoints for drawing — pick closest points on each rect edge
+  const fx = clamp((bx1 + bx2) / 2, ax1, ax2);
+  const fy = clamp((by1 + by2) / 2, ay1, ay2);
+  const tx = clamp((ax1 + ax2) / 2, bx1, bx2);
+  const ty = clamp((ay1 + ay2) / 2, by1, by2);
+  return { dist, fromX: fx, fromY: fy, toX: tx, toY: ty };
+}
+
+// Closest item in each cardinal direction. Only counts items whose projection
+// overlaps the selected rect on the perpendicular axis — i.e. an item is
+// "to the right" only if it shares some y-range with the selected rect.
+// Returns { up, down, left, right } each as {other, dist, fromX, fromY, toX, toY}
+// or null if no item is in that direction.
+function closestItemsByDir(rect) {
+  const dirs = { up: null, down: null, left: null, right: null };
+  const ax1 = rect.x, ay1 = rect.y, ax2 = rect.x + rect.w, ay2 = rect.y + rect.d;
+  for (const other of items) {
+    if (other.id === rect.id) continue;
+    const bx1 = other.x, by1 = other.y, bx2 = other.x + other.w, by2 = other.y + other.d;
+    const yOverlap = !(by2 <= ay1 || by1 >= ay2);
+    const xOverlap = !(bx2 <= ax1 || bx1 >= ax2);
+    if (yOverlap) {
+      const yMid = (Math.max(ay1, by1) + Math.min(ay2, by2)) / 2;
+      if (bx2 <= ax1) {
+        const dist = ax1 - bx2;
+        if (!dirs.left || dist < dirs.left.dist) {
+          dirs.left = { other, dist, fromX: ax1, fromY: yMid, toX: bx2, toY: yMid };
+        }
+      } else if (bx1 >= ax2) {
+        const dist = bx1 - ax2;
+        if (!dirs.right || dist < dirs.right.dist) {
+          dirs.right = { other, dist, fromX: ax2, fromY: yMid, toX: bx1, toY: yMid };
+        }
+      }
+    }
+    if (xOverlap) {
+      const xMid = (Math.max(ax1, bx1) + Math.min(ax2, bx2)) / 2;
+      if (by2 <= ay1) {
+        const dist = ay1 - by2;
+        if (!dirs.up || dist < dirs.up.dist) {
+          dirs.up = { other, dist, fromX: xMid, fromY: ay1, toX: xMid, toY: by2 };
+        }
+      } else if (by1 >= ay2) {
+        const dist = by1 - ay2;
+        if (!dirs.down || dist < dirs.down.dist) {
+          dirs.down = { other, dist, fromX: xMid, fromY: ay2, toX: xMid, toY: by1 };
+        }
+      }
+    }
+  }
+  return dirs;
+}
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+// Is a point inside ANY building (i.e. inside the bbox and not in any
+// exclusion of that building)?
+function pointInBuilding(x, y) {
+  for (const b of BUILDINGS) {
+    if (pointInBuildingObj(x, y, b)) return true;
+  }
+  return false;
+}
+
+function pointInBuildingObj(x, y, b) {
+  const bb = b.bbox;
+  if (x < bb.x || x > bb.x + bb.w || y < bb.y || y > bb.y + bb.h) return false;
+  for (const ex of b.exclusions) {
+    if (x >= ex.x && x < ex.x + ex.w && y >= ex.y && y < ex.y + ex.h) return false;
+  }
+  return true;
+}
+
+// Pick the building this rect belongs to. Use the rect's center point if it
+// lies in any building's bbox; otherwise pick the building whose bbox center
+// is nearest. We do NOT require the center to be outside exclusions here —
+// clampToBuilding will push the rect out of any exclusion afterwards.
+function findBuildingForRect(rect) {
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.d / 2;
+  for (const b of BUILDINGS) {
+    const bb = b.bbox;
+    if (cx >= bb.x && cx <= bb.x + bb.w && cy >= bb.y && cy <= bb.y + bb.h) {
+      return b;
+    }
+  }
+  // Fallback: nearest bbox center.
+  let best = BUILDINGS[0], bestDist = Infinity;
+  for (const b of BUILDINGS) {
+    const bb = b.bbox;
+    const bcx = bb.x + bb.w / 2, bcy = bb.y + bb.h / 2;
+    const dx = cx - bcx, dy = cy - bcy;
+    const d = dx * dx + dy * dy;
+    if (d < bestDist) { bestDist = d; best = b; }
+  }
+  return best;
+}
+
+// Clamp a machine rect to stay fully inside the combined floor plan (A + B
+// treated as one region, so items may straddle the shared interior wall).
+// Items are kept outside the open-air gaps + A's notch via exclusion rects.
+function clampToBuilding(rect) {
+  const b = COMBINED_BUILDING;
+  const bb = b.bbox;
+
+  let x = clamp(rect.x, bb.x, bb.x + bb.w - rect.w);
+  let y = clamp(rect.y, bb.y, bb.y + bb.h - rect.d);
+
+  // Iteratively push out of any overlapping exclusion. Up to 4 passes — more
+  // than enough for axis-aligned cutouts.
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (const ex of b.exclusions) {
+      // Check overlap (rect: [x, x+rect.w) × [y, y+rect.d); exclusion: [ex.x, ex.x+ex.w) × [ex.y, ex.y+ex.h))
+      if (x + rect.w <= ex.x || ex.x + ex.w <= x) continue;
+      if (y + rect.d <= ex.y || ex.y + ex.h <= y) continue;
+      // Overlaps. Compute each push distance.
+      const pushRight = (ex.x + ex.w) - x;            // push so rect starts at ex.x+ex.w
+      const pushLeft  = (x + rect.w) - ex.x;           // push so rect ends at ex.x
+      const pushDown  = (ex.y + ex.h) - y;
+      const pushUp    = (y + rect.d) - ex.y;
+      // Pick smallest valid push (one that keeps rect inside bbox).
+      const candidates = [
+        { d: pushRight, fn: () => { x += pushRight; } , valid: (x + pushRight + rect.w) <= bb.x + bb.w },
+        { d: pushLeft,  fn: () => { x -= pushLeft;  } , valid: (x - pushLeft) >= bb.x },
+        { d: pushDown,  fn: () => { y += pushDown;  } , valid: (y + pushDown + rect.d) <= bb.y + bb.h },
+        { d: pushUp,    fn: () => { y -= pushUp;    } , valid: (y - pushUp) >= bb.y }
+      ].filter(c => c.valid).sort((a, b) => a.d - b.d);
+      if (candidates.length === 0) {
+        // No valid push — give up and let the bbox clamp at the end handle it.
+        continue;
+      }
+      candidates[0].fn();
+      moved = true;
+    }
+    if (!moved) break;
+  }
+
+  // Final bbox clamp in case pushes drifted out.
+  x = clamp(x, bb.x, bb.x + bb.w - rect.w);
+  y = clamp(y, bb.y, bb.y + bb.h - rect.d);
+  return { x, y };
+}
+
+// =========================================================================
+// Rendering
+// =========================================================================
+function render() {
+  svg.innerHTML = '';
+
+  // Shared interior-wall span (where B's south edge meets A's north edge at y=0).
+  // Outlines along this span are suppressed so the buildings read as one connected
+  // floor plan; only the faint FYI marker indicates the removable wall.
+  const sharedY  = 0;
+  const sharedXa = Math.max(B_OFFSET_X + B_LEFT_OVERHANG, A_NOTCH_W);
+  const sharedXb = Math.min(B_OFFSET_X + B_TOTAL_W,        A_W);
+
+  // ---- Grid + exclusions + outline for each building ----
+  for (const b of BUILDINGS) {
+    const bb = b.bbox;
+
+    // Grid (clipped to bbox, only drawn inside the building's bbox)
+    if (showGrid) {
+      const g = el('g', { stroke: '#e5e7eb', 'stroke-width': 0.5, fill: 'none' });
+      for (let i = 0; i <= bb.w; i++) {
+        const line = el('line', {
+          x1: ft2px(bb.x + i), y1: ft2px(bb.y),
+          x2: ft2px(bb.x + i), y2: ft2px(bb.y + bb.h)
+        });
+        if (i % 5 === 0) line.setAttribute('stroke', '#d1d5db');
+        g.appendChild(line);
+      }
+      for (let i = 0; i <= bb.h; i++) {
+        const line = el('line', {
+          x1: ft2px(bb.x),         y1: ft2px(bb.y + i),
+          x2: ft2px(bb.x + bb.w),  y2: ft2px(bb.y + i)
+        });
+        if (i % 5 === 0) line.setAttribute('stroke', '#d1d5db');
+        g.appendChild(line);
+      }
+      svg.appendChild(g);
+    }
+
+    // Exclusions (muted out-of-bounds areas — notches/cutouts)
+    for (const ex of b.exclusions) {
+      const r = el('rect', {
+        x: ft2px(ex.x), y: ft2px(ex.y),
+        width: ft2px(ex.w), height: ft2px(ex.h),
+        fill: '#f3f4f6', stroke: '#e5e7eb', 'stroke-dasharray': '4 3'
+      });
+      svg.appendChild(r);
+    }
+
+    // Building outline — drawn as individual edge segments so we can skip
+    // the portion that coincides with the shared interior wall.
+    for (let i = 0; i < b.poly.length; i++) {
+      const [x1, y1] = b.poly[i];
+      const [x2, y2] = b.poly[(i + 1) % b.poly.length];
+      const onSharedY = (y1 === sharedY && y2 === sharedY);
+
+      function drawSeg(ax, ay, bx, by) {
+        const seg = el('line', {
+          x1: ft2px(ax), y1: ft2px(ay),
+          x2: ft2px(bx), y2: ft2px(by),
+          stroke: '#1f2937',
+          'stroke-width': 2.5,
+          'stroke-linecap': 'square'
+        });
+        svg.appendChild(seg);
+      }
+
+      if (!onSharedY) {
+        drawSeg(x1, y1, x2, y2);
+        continue;
+      }
+      // Horizontal segment at y=0 — split around the shared span.
+      const xMin = Math.min(x1, x2), xMax = Math.max(x1, x2);
+      if (xMax <= sharedXa || xMin >= sharedXb) {
+        drawSeg(xMin, sharedY, xMax, sharedY);
+      } else {
+        if (xMin < sharedXa) drawSeg(xMin,     sharedY, sharedXa, sharedY);
+        if (xMax > sharedXb) drawSeg(sharedXb, sharedY, xMax,     sharedY);
+      }
+    }
+  }
+
+  // ---- Shared FYI wall (interior, removable) ----
+  // Faint marker indicating where a removable interior wall sits — the solid
+  // polygon outline is already suppressed along this span (see outline loop).
+  if (sharedXb > sharedXa) {
+    const wallG = el('g', { 'pointer-events': 'none' });
+    // Thin, faded dashed line — neutral gray so it reads as informational
+    const dash = el('line', {
+      x1: ft2px(sharedXa), y1: ft2px(sharedY),
+      x2: ft2px(sharedXb), y2: ft2px(sharedY),
+      stroke: '#9ca3af',
+      'stroke-width': 1.5,
+      'stroke-dasharray': '5 4',
+      opacity: 0.45
+    });
+    wallG.appendChild(dash);
+    // Small light label with subtle white pill for legibility
+    const labelText = 'wall here (removable)';
+    const labelCX = ft2px((sharedXa + sharedXb) / 2);
+    const labelCY = ft2px(sharedY);
+    const pillW = 130, pillH = 16;
+    const pill = el('rect', {
+      x: labelCX - pillW / 2, y: labelCY - pillH / 2,
+      width: pillW, height: pillH,
+      rx: 8, ry: 8,
+      fill: 'white', opacity: 0.9
+    });
+    wallG.appendChild(pill);
+    const t = textAt(labelCX, labelCY + 3.5, labelText, 'middle');
+    t.setAttribute('font-family', 'ui-sans-serif, system-ui');
+    t.setAttribute('font-size', 10);
+    t.setAttribute('font-weight', 400);
+    t.setAttribute('fill', '#9ca3af');
+    wallG.appendChild(t);
+    svg.appendChild(wallG);
+  }
+
+  // ---- Dimension labels ----
+  const dimLayer = el('g', {
+    'font-family': 'ui-sans-serif, system-ui',
+    'font-size': 12,
+    fill: '#6b7280'
+  });
+
+  // ----- Building A labels -----
+  // 82 ft (south)
+  dimLayer.appendChild(textAt(ft2px(A_W / 2), ft2px(A_H) + 22, '82 ft', 'middle'));
+  // 49 ft (east)
+  const aRight = textAt(ft2px(A_W) + 22, ft2px(A_H / 2), '49 ft', 'middle');
+  aRight.setAttribute('transform', `rotate(90, ${ft2px(A_W) + 22}, ${ft2px(A_H / 2)})`);
+  dimLayer.appendChild(aRight);
+  // 36 ft (notch width)
+  dimLayer.appendChild(textAt(ft2px(A_NOTCH_W / 2), -10, '← 36 ft →', 'middle'));
+  // 6 ft (notch height)
+  const aSix = textAt(-14, ft2px(A_NOTCH_H / 2), '6 ft', 'middle');
+  aSix.setAttribute('transform', `rotate(-90, -14, ${ft2px(A_NOTCH_H / 2)})`);
+  dimLayer.appendChild(aSix);
+
+  // ----- Building B labels -----
+  // 46 ft (north — top portion width)
+  dimLayer.appendChild(textAt(
+    ft2px(B_OFFSET_X + B_TOP_W / 2), ft2px(B_OFFSET_Y) - 10, '← 46 ft →', 'middle'
+  ));
+  // 23 ft (top portion height, on the east side of the upper rect)
+  const bTopH = textAt(
+    ft2px(B_OFFSET_X + B_TOP_W) + 18, ft2px(B_OFFSET_Y + B_TOP_H / 2), '23 ft', 'middle'
+  );
+  bTopH.setAttribute('transform',
+    `rotate(90, ${ft2px(B_OFFSET_X + B_TOP_W) + 18}, ${ft2px(B_OFFSET_Y + B_TOP_H / 2)})`);
+  dimLayer.appendChild(bTopH);
+  // 24 ft (step-north — interior horizontal between top and bottom on the right)
+  dimLayer.appendChild(textAt(
+    ft2px(B_OFFSET_X + B_TOP_W + B_RIGHT_OVERHANG / 2),
+    ft2px(B_OFFSET_Y + B_TOP_H) - 8, '24 ft', 'middle'
+  ));
+  // 25 ft (east — bottom portion height)
+  const bEast = textAt(
+    ft2px(B_OFFSET_X + B_TOTAL_W) + 22,
+    ft2px(B_OFFSET_Y + B_TOP_H + B_BOTTOM_H / 2), '25 ft', 'middle'
+  );
+  bEast.setAttribute('transform',
+    `rotate(90, ${ft2px(B_OFFSET_X + B_TOTAL_W) + 22}, ${ft2px(B_OFFSET_Y + B_TOP_H + B_BOTTOM_H / 2)})`);
+  dimLayer.appendChild(bEast);
+  // 44 ft (south — bottom portion width)
+  dimLayer.appendChild(textAt(
+    ft2px(B_OFFSET_X + B_LEFT_OVERHANG + B_BOTTOM_W / 2),
+    ft2px(B_OFFSET_Y + B_TOTAL_H) + 22, '44 ft', 'middle'
+  ));
+  // 26 ft (step-south — interior horizontal between top and bottom on the left)
+  dimLayer.appendChild(textAt(
+    ft2px(B_OFFSET_X + B_LEFT_OVERHANG / 2),
+    ft2px(B_OFFSET_Y + B_TOP_H) + 18, '26 ft', 'middle'
+  ));
+  // 23 ft (west — top portion height on the left side)
+  const bWest = textAt(
+    ft2px(B_OFFSET_X) - 18, ft2px(B_OFFSET_Y + B_TOP_H / 2), '23 ft', 'middle'
+  );
+  bWest.setAttribute('transform',
+    `rotate(-90, ${ft2px(B_OFFSET_X) - 18}, ${ft2px(B_OFFSET_Y + B_TOP_H / 2)})`);
+  dimLayer.appendChild(bWest);
+  // 25 ft (inner west — bottom portion height on its left, near the step)
+  const bInnerW = textAt(
+    ft2px(B_OFFSET_X + B_LEFT_OVERHANG) - 18,
+    ft2px(B_OFFSET_Y + B_TOP_H + B_BOTTOM_H / 2), '25 ft', 'middle'
+  );
+  bInnerW.setAttribute('transform',
+    `rotate(-90, ${ft2px(B_OFFSET_X + B_LEFT_OVERHANG) - 18}, ${ft2px(B_OFFSET_Y + B_TOP_H + B_BOTTOM_H / 2)})`);
+  dimLayer.appendChild(bInnerW);
+
+  // Building labels (big "A" / "B" in the corner of each)
+  const tagA = textAt(ft2px(A_W) - 18, 16, 'A', 'end');
+  tagA.setAttribute('font-size', 22);
+  tagA.setAttribute('font-weight', 700);
+  tagA.setAttribute('fill', '#9ca3af');
+  dimLayer.appendChild(tagA);
+  const tagB = textAt(ft2px(B_OFFSET_X + B_TOP_W) - 8, ft2px(B_OFFSET_Y) + 16, 'B', 'end');
+  tagB.setAttribute('font-size', 22);
+  tagB.setAttribute('font-weight', 700);
+  tagB.setAttribute('fill', '#9ca3af');
+  dimLayer.appendChild(tagB);
+
+  svg.appendChild(dimLayer);
+
+  // Items
+  for (const it of items) renderItem(it);
+
+  // Distances
+  if (showAllDistances) {
+    // "Distances for all" mode: show only machine-to-machine distances for
+    // every item, deduped so each pair draws once. Walls are skipped here
+    // (they'd produce 4× labels stacking along each wall edge); if a single
+    // item is selected we still show its walls on top.
+    const drawnPairs = new Set();
+    const sel = selectedId !== null ? items.find(i => i.id === selectedId) : null;
+    for (const it of items) {
+      if (it === sel) continue;
+      renderDistances(it, { faded: true, walls: false, neighbors: true, drawnPairs });
+    }
+    if (sel) {
+      renderDistances(sel, { faded: false, walls: true, neighbors: true, drawnPairs });
+    }
+  } else if (selectedId !== null) {
+    const sel = items.find(i => i.id === selectedId);
+    if (sel) renderDistances(sel, { faded: false, walls: true, neighbors: true });
+  }
+}
+
+function textAt(x, y, text, anchor) {
+  const t = el('text', { x, y, 'text-anchor': anchor || 'start', 'dominant-baseline': 'middle' });
+  t.textContent = text;
+  return t;
+}
+
+// -------------------------------------------------------------------------
+// Item type → visual + add-panel defaults. Unknown types fall back to misc.
+// -------------------------------------------------------------------------
+const TYPE_INFO = {
+  lathe:     { color: '#2563eb', prefix: 'L',  defaultW: 10, defaultD: 6 },
+  workbench: { color: '#0d9488', prefix: 'WB', defaultW: 5,  defaultD: 3 },
+  misc:      { color: '#d97706', prefix: 'M',  defaultW: 4,  defaultD: 4 }
+};
+function typeInfo(type) { return TYPE_INFO[type] || TYPE_INFO.misc; }
+function colorForType(type) { return typeInfo(type).color; }
+
+function renderItem(it) {
+  const isSel = (it.id === selectedId);
+  const fill = colorForType(it.type);
+  const stroke = isSel ? '#fbbf24' : 'rgba(0,0,0,0.25)';
+  const sw = isSel ? 3 : 1;
+
+  const g = el('g', {
+    class: 'machine',
+    transform: `translate(${ft2px(it.x)}, ${ft2px(it.y)})`,
+    'data-id': it.id
+  });
+  const rect = el('rect', {
+    x: 0, y: 0,
+    width: ft2px(it.w),
+    height: ft2px(it.d),
+    fill, stroke, 'stroke-width': sw, rx: 2
+  });
+  g.appendChild(rect);
+
+  const name = el('text', {
+    x: ft2px(it.w / 2),
+    y: ft2px(it.d / 2) - 4,
+    'text-anchor': 'middle',
+    'dominant-baseline': 'middle',
+    fill: 'white',
+    'font-family': 'ui-sans-serif, system-ui',
+    'font-weight': 700,
+    'font-size': Math.min(14, ft2px(Math.min(it.w, it.d)) * 0.35)
+  });
+  name.textContent = it.name;
+  g.appendChild(name);
+
+  const dims = el('text', {
+    x: ft2px(it.w / 2),
+    y: ft2px(it.d / 2) + 10,
+    'text-anchor': 'middle',
+    'dominant-baseline': 'middle',
+    fill: 'rgba(255,255,255,0.85)',
+    'font-family': 'ui-sans-serif, system-ui',
+    'font-size': Math.min(11, ft2px(Math.min(it.w, it.d)) * 0.25)
+  });
+  dims.textContent = `${formatFt(it.w)} × ${formatFt(it.d)}`;
+  g.appendChild(dims);
+
+  // Drag handlers
+  g.addEventListener('pointerdown', e => startDrag(e, it.id));
+  g.addEventListener('click', e => { e.stopPropagation(); select(it.id); });
+  svg.appendChild(g);
+}
+
+// Render distance lines for one rect.
+// opts:
+//   faded        – render at reduced opacity (used for non-selected items in "all" mode)
+//   walls        – draw wall distances (default true)
+//   neighbors    – draw nearest-neighbor distances (default true)
+//   drawnPairs   – optional Set used to dedupe pair distances across multiple
+//                  calls (so L5↔L6 isn't drawn from both sides)
+function renderDistances(rect, opts) {
+  opts = opts || {};
+  const faded     = !!opts.faded;
+  const walls     = opts.walls     !== false;
+  const neighbors = opts.neighbors !== false;
+  const drawnPairs = opts.drawnPairs || null;
+  const op = faded ? 0.45 : 1;
+
+  // Helper: build a clickable distance group (line + pill + label).
+  // Clicking anywhere on the group hides this distance until the user
+  // re-shows them via the "Show N hidden" link in the side panel.
+  function distGroup(o) {
+    const { x1, y1, x2, y2, mx, my, label, lineColor, pillFill, pillStroke, textFill, halfW, onHide } = o;
+    const g = el('g', { style: 'cursor: pointer;', class: 'dist-grp' });
+    const line = el('line', {
+      x1, y1, x2, y2,
+      stroke: lineColor, 'stroke-width': 1, 'stroke-dasharray': '4 3'
+    });
+    g.appendChild(line);
+    const bg = el('rect', {
+      x: mx - halfW, y: my - 8,
+      width: halfW * 2, height: 16,
+      rx: 8, ry: 8,
+      fill: pillFill, stroke: pillStroke, 'stroke-width': 0.5
+    });
+    g.appendChild(bg);
+    const text = el('text', {
+      x: mx, y: my,
+      'text-anchor': 'middle',
+      'dominant-baseline': 'middle',
+      'font-family': 'ui-sans-serif, system-ui',
+      'font-size': 11,
+      'font-weight': 700,
+      fill: textFill
+    });
+    text.textContent = label;
+    g.appendChild(text);
+    // Bigger invisible hit-target on top of the pill so it's easy to click
+    const hit = el('rect', {
+      x: mx - halfW - 2, y: my - 10,
+      width: halfW * 2 + 4, height: 20,
+      fill: 'transparent'
+    });
+    g.appendChild(hit);
+    // Always clickable — faded distances still need to be deletable.
+    g.addEventListener('click', e => {
+      e.stopPropagation();
+      onHide();
+      render();
+      renderSidePanel();
+    });
+    return g;
+  }
+
+  // Walls
+  if (walls) {
+    const dirs = closestWallsByDir(rect);
+    const wallLayer = el('g', { opacity: op });
+    for (const [dir, d] of Object.entries(dirs)) {
+      if (!d) continue;
+      if (d.dist === 0) continue;
+      const key = `wall:${dir}`;
+      if (isDistHidden(rect.id, key)) continue;
+      wallLayer.appendChild(distGroup({
+        x1: ft2px(d.fromX), y1: ft2px(d.fromY),
+        x2: ft2px(d.toX),   y2: ft2px(d.toY),
+        mx: ft2px((d.fromX + d.toX) / 2),
+        my: ft2px((d.fromY + d.toY) / 2),
+        label: `${formatFt(d.dist)} ft`,
+        lineColor: '#b45309',
+        pillFill: '#fffbeb', pillStroke: '#fcd34d',
+        textFill: '#92400e',
+        halfW: 22,
+        onHide: () => hideDist(rect.id, key)
+      }));
+    }
+    svg.appendChild(wallLayer);
+  }
+
+  // Other items — only the single nearest in each cardinal direction.
+  // Pair hides are symmetric, keyed by `pair:<minId>:<maxId>` on the lower id's
+  // set, so clicking L5↔L6's line hides it regardless of which side drew it.
+  if (neighbors) {
+    const itemLayer = el('g', { opacity: op });
+    const itemDirs = closestItemsByDir(rect);
+    for (const [dir, r] of Object.entries(itemDirs)) {
+      if (!r) continue;
+      if (r.dist === 0) continue;
+      const minId  = Math.min(rect.id, r.other.id);
+      const maxId  = Math.max(rect.id, r.other.id);
+      const pairKey = `pair:${minId}:${maxId}`;
+      if (drawnPairs) {
+        if (drawnPairs.has(pairKey)) continue;
+        drawnPairs.add(pairKey);
+      }
+      if (isDistHidden(minId, pairKey)) continue;
+      itemLayer.appendChild(distGroup({
+        x1: ft2px(r.fromX), y1: ft2px(r.fromY),
+        x2: ft2px(r.toX),   y2: ft2px(r.toY),
+        mx: ft2px((r.fromX + r.toX) / 2),
+        my: ft2px((r.fromY + r.toY) / 2),
+        label: `${formatFt(r.dist)} ft`,
+        lineColor: '#7c3aed',
+        pillFill: '#f5f3ff', pillStroke: '#c4b5fd',
+        textFill: '#5b21b6',
+        halfW: 20,
+        onHide: () => hideDist(minId, pairKey)
+      }));
+    }
+    svg.appendChild(itemLayer);
+  }
+}
+
+function formatFt(v) {
+  if (Math.abs(v - Math.round(v)) < 0.05) return String(Math.round(v));
+  return v.toFixed(1);
+}
+
+// =========================================================================
+// Side panel
+// =========================================================================
+function renderSidePanel() {
+  const sel = items.find(i => i.id === selectedId);
+  const selPanel = document.getElementById('selPanel');
+  if (!sel) {
+    selPanel.innerHTML = '<div class="empty">Nothing selected. Click an item.</div>';
+  } else {
+    const dirs = closestWallsByDir(sel);
+    const rows = [];
+    rows.push(`<div class="info-row"><span class="info-label">Name</span><span class="info-val">${esc(sel.name)}</span></div>`);
+    rows.push(`<div class="info-row"><span class="info-label">Type</span><span class="info-val">${sel.type}</span></div>`);
+    rows.push(`<div class="info-row"><span class="info-label">Size</span><span class="info-val">${formatFt(sel.w)} × ${formatFt(sel.d)} ft</span></div>`);
+    rows.push(`<div class="info-row"><span class="info-label">Position (x, y)</span><span class="info-val">${formatFt(sel.x)}, ${formatFt(sel.y)} ft</span></div>`);
+    rows.push(`<div style="margin-top:8px;"><button id="btnRotateSel" style="font-size:11px;padding:4px 8px;">Rotate 90° <span style="color:#9ca3af;">(R)</span></button></div>`);
+    // Show-all link if any distances are hidden for this item
+    const hiddenCount = hiddenDist.has(sel.id) ? hiddenDist.get(sel.id).size : 0;
+    if (hiddenCount > 0) {
+      rows.push(`<div style="margin-top:8px;"><button id="btnShowAllDists" style="font-size:11px;padding:4px 8px;">Show ${hiddenCount} hidden distance${hiddenCount === 1 ? '' : 's'}</button></div>`);
+    }
+    rows.push(`<div class="section-title" style="margin-top:10px;">Walls</div>`);
+    const dirNames = { up: '↑ North', down: '↓ South', left: '← West', right: '→ East' };
+    for (const k of ['up', 'right', 'down', 'left']) {
+      const d = dirs[k];
+      if (!d) continue;
+      rows.push(`<div class="info-row"><span class="info-label">${dirNames[k]} (${esc(d.label)})</span><span class="info-val">${formatFt(d.dist)} ft</span></div>`);
+    }
+    // Nearest item in each cardinal direction (single neighbor per axis)
+    const itemDirs = closestItemsByDir(sel);
+    const anyDir = ['up','right','down','left'].some(k => itemDirs[k]);
+    if (anyDir) {
+      rows.push(`<div class="section-title" style="margin-top:10px;">Nearest items</div>`);
+      for (const k of ['up','right','down','left']) {
+        const r = itemDirs[k];
+        if (!r) continue;
+        rows.push(`<div class="info-row"><span class="info-label">${dirNames[k]} → ${esc(r.other.name)}</span><span class="info-val">${formatFt(r.dist)} ft</span></div>`);
+      }
+    }
+    selPanel.innerHTML = rows.join('');
+    const showAllBtn = document.getElementById('btnShowAllDists');
+    if (showAllBtn) {
+      showAllBtn.addEventListener('click', () => {
+        clearHidden(sel.id);
+        render();
+        renderSidePanel();
+      });
+    }
+    const rotateBtn = document.getElementById('btnRotateSel');
+    if (rotateBtn) {
+      rotateBtn.addEventListener('click', () => {
+        rotateItem(sel);
+        render();
+        renderSidePanel();
+        persistCurrent();
+      });
+    }
+  }
+
+  const list = document.getElementById('itemList');
+  document.getElementById('itemCount').textContent = items.length ? `(${items.length})` : '';
+  if (!items.length) {
+    list.innerHTML = '<div class="empty">No items yet. Use the buttons above.</div>';
+  } else {
+    list.innerHTML = items.map(it => `
+      <div class="item-row ${it.id === selectedId ? 'active' : ''}" data-id="${it.id}">
+        <div>
+          <span class="legend-dot" style="background:${colorForType(it.type)};"></span>
+          <span class="name">${esc(it.name)}</span>
+          <span class="dims">${formatFt(it.w)} × ${formatFt(it.d)}</span>
+        </div>
+        <button class="danger" data-del="${it.id}" style="padding:2px 8px;font-size:11px;">×</button>
+      </div>
+    `).join('');
+    list.querySelectorAll('.item-row').forEach(el => {
+      el.addEventListener('click', e => {
+        if (e.target.dataset.del) return;
+        select(parseInt(el.dataset.id, 10));
+      });
+    });
+    list.querySelectorAll('button[data-del]').forEach(b => {
+      b.addEventListener('click', e => {
+        e.stopPropagation();
+        deleteItem(parseInt(b.dataset.del, 10));
+      });
+    });
+  }
+
+  document.getElementById('btnDelete').disabled = (selectedId === null);
+
+  // Saved layouts list
+  renderSavedList();
+}
+
+function renderSavedList() {
+  const saves = getNamedSaves();
+  const names = Object.keys(saves).sort((a, b) => (saves[b].savedAt || 0) - (saves[a].savedAt || 0));
+  const list = document.getElementById('savedList');
+  document.getElementById('savedCount').textContent = names.length ? `(${names.length})` : '';
+  if (!names.length) {
+    list.innerHTML = '<div class="empty">No saved layouts. Use "Save layout…" to create one.</div>';
+    return;
+  }
+  list.innerHTML = names.map(n => {
+    const count = (saves[n].items || []).length;
+    const when = saves[n].savedAt ? new Date(saves[n].savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    return `
+      <div class="item-row" data-name="${esc(n)}">
+        <div>
+          <span class="name">${esc(n)}</span>
+          <span class="dims">${count} item${count === 1 ? '' : 's'}${when ? ' · ' + when : ''}</span>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button data-load="${esc(n)}" style="padding:2px 8px;font-size:11px;">Load</button>
+          <button class="danger" data-rm="${esc(n)}" style="padding:2px 8px;font-size:11px;">×</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+  list.querySelectorAll('button[data-load]').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const name = b.dataset.load;
+      if (loadNamedSnapshot(name)) {
+        render();
+        renderSidePanel();
+      }
+    });
+  });
+  list.querySelectorAll('button[data-rm]').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const name = b.dataset.rm;
+      if (!confirm(`Delete saved layout "${name}"?`)) return;
+      deleteNamedSnapshot(name);
+      renderSavedList();
+    });
+  });
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// =========================================================================
+// Interaction — selection, drag, keyboard
+// =========================================================================
+function select(id) {
+  selectedId = id;
+  render();
+  renderSidePanel();
+}
+
+function deselect() {
+  selectedId = null;
+  render();
+  renderSidePanel();
+}
+
+function deleteItem(id) {
+  items = items.filter(i => i.id !== id);
+  if (selectedId === id) selectedId = null;
+  // Clear any hidden-distance state that references this item
+  hiddenDist.delete(id);
+  for (const set of hiddenDist.values()) {
+    for (const k of [...set]) {
+      if (k.startsWith(`item:${id}:`)) set.delete(k);
+    }
+  }
+  render();
+  renderSidePanel();
+  persistCurrent();
+}
+
+let dragState = null;
+function startDrag(e, id) {
+  e.preventDefault();
+  e.stopPropagation();
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+  select(id);
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const ctm = svg.getScreenCTM().inverse();
+  const local = pt.matrixTransform(ctm);
+  dragState = {
+    id,
+    startMouseX: local.x / PX_PER_FT,
+    startMouseY: local.y / PX_PER_FT,
+    startItemX: item.x,
+    startItemY: item.y
+  };
+  svg.setPointerCapture(e.pointerId);
+}
+
+svg.addEventListener('pointermove', e => {
+  if (!dragState) return;
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const ctm = svg.getScreenCTM().inverse();
+  const local = pt.matrixTransform(ctm);
+  const mx = local.x / PX_PER_FT;
+  const my = local.y / PX_PER_FT;
+  const dx = mx - dragState.startMouseX;
+  const dy = my - dragState.startMouseY;
+  const item = items.find(i => i.id === dragState.id);
+  if (!item) return;
+  let newX = dragState.startItemX + dx;
+  let newY = dragState.startItemY + dy;
+  if (snap) {
+    newX = Math.round(newX);
+    newY = Math.round(newY);
+  }
+  const c = clampToBuilding({ x: newX, y: newY, w: item.w, d: item.d });
+  item.x = c.x;
+  item.y = c.y;
+  render();
+  renderSidePanel();
+});
+
+svg.addEventListener('pointerup', e => {
+  if (dragState) {
+    try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+    dragState = null;
+    persistCurrent();
+  }
+});
+
+svg.addEventListener('click', e => {
+  // background click deselects
+  if (e.target === svg || e.target.tagName === 'polygon' || e.target.tagName === 'rect' && !e.target.closest('.machine')) {
+    deselect();
+  }
+});
+
+// Rotate a machine/workbench 90° around its own center, then clamp into
+// the building. Width and depth swap; position is recomputed so the
+// center stays put (or as close to it as the building allows).
+function rotateItem(it) {
+  const cx = it.x + it.w / 2;
+  const cy = it.y + it.d / 2;
+  const newW = it.d;
+  const newD = it.w;
+  let nx = cx - newW / 2;
+  let ny = cy - newD / 2;
+  const c = clampToBuilding({ x: nx, y: ny, w: newW, d: newD });
+  it.w = newW;
+  it.d = newD;
+  it.x = c.x;
+  it.y = c.y;
+  // Clear hidden distances for this item — they're keyed by direction
+  // and rotation changes which sides are which, so a fresh slate is safer.
+  clearHidden(it.id);
+}
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (selectedId === null) return;
+  const it = items.find(i => i.id === selectedId);
+  if (!it) return;
+  const step = e.shiftKey ? 0.5 : 1;
+  let nx = it.x, ny = it.y;
+  if (e.key === 'ArrowLeft')  { nx -= step; e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { nx += step; e.preventDefault(); }
+  else if (e.key === 'ArrowUp')    { ny -= step; e.preventDefault(); }
+  else if (e.key === 'ArrowDown')  { ny += step; e.preventDefault(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { deleteItem(it.id); return; }
+  else if (e.key === 'Escape') { deselect(); return; }
+  else if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault();
+    rotateItem(it);
+    render();
+    renderSidePanel();
+    persistCurrent();
+    return;
+  }
+  else return;
+  const c = clampToBuilding({ x: nx, y: ny, w: it.w, d: it.d });
+  it.x = c.x; it.y = c.y;
+  render();
+  renderSidePanel();
+  persistCurrent();
+});
+
+// =========================================================================
+// Add / clear
+// =========================================================================
+let pendingType = null;
+const addPanel = document.getElementById('addPanel');
+const newName = document.getElementById('newName');
+const newW = document.getElementById('newW');
+const newD = document.getElementById('newD');
+
+function openAddPanel(type) {
+  pendingType = type;
+  addPanel.classList.add('open');
+  const info = typeInfo(type);
+  // Default name — auto-increment the next number with this type's prefix.
+  // Matches the pattern <prefix><digits> (e.g. L5, WB12, M3) so user-renamed
+  // items don't disturb the auto-numbering.
+  const re = new RegExp('^' + info.prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\d+)$');
+  const usedNums = items
+    .filter(i => i.type === type)
+    .map(i => { const m = i.name.match(re); return m ? parseInt(m[1], 10) : 0; });
+  const next = (usedNums.length ? Math.max(...usedNums) : 0) + 1;
+  newName.value = `${info.prefix}${next}`;
+  newW.value = info.defaultW;
+  newD.value = info.defaultD;
+  newName.focus(); newName.select();
+}
+function closeAddPanel() {
+  pendingType = null;
+  addPanel.classList.remove('open');
+}
+
+document.getElementById('btnAddLathe').addEventListener('click', () => openAddPanel('lathe'));
+document.getElementById('btnAddWorkbench').addEventListener('click', () => openAddPanel('workbench'));
+document.getElementById('btnAddMisc').addEventListener('click', () => openAddPanel('misc'));
+document.getElementById('btnCancelAdd').addEventListener('click', closeAddPanel);
+
+document.getElementById('btnConfirmAdd').addEventListener('click', () => {
+  const w = parseFloat(newW.value);
+  const d = parseFloat(newD.value);
+  const name = (newName.value || '').trim();
+  if (!name || !(w > 0) || !(d > 0)) return;
+  // Place at a reasonable spot — center of usable area or first free corner
+  const candidate = clampToBuilding({ x: 5, y: 10, w, d });
+  const item = {
+    id: nextId++,
+    name,
+    type: pendingType,
+    x: candidate.x,
+    y: candidate.y,
+    w, d
+  };
+  // If it overlaps something, shift down/right
+  let attempts = 0;
+  while (overlapsAny(item) && attempts < 200) {
+    item.x += 2;
+    if (item.x + item.w > BUILDING_W) {
+      item.x = 0;
+      item.y += 2;
+    }
+    if (item.y + item.d > BUILDING_H) break;
+    const c = clampToBuilding(item);
+    item.x = c.x; item.y = c.y;
+    attempts++;
+  }
+  items.push(item);
+  closeAddPanel();
+  select(item.id);
+  persistCurrent();
+});
+
+function overlapsAny(rect) {
+  for (const it of items) {
+    if (it.id === rect.id) continue;
+    if (rectToRect(rect, it).dist === 0) return true;
+  }
+  return false;
+}
+
+document.getElementById('btnDelete').addEventListener('click', () => {
+  if (selectedId !== null) deleteItem(selectedId);
+});
+document.getElementById('btnSaveAs').addEventListener('click', () => {
+  if (!items.length) { alert('Nothing to save — add some items first.'); return; }
+  const saves = getNamedSaves();
+  const existing = Object.keys(saves);
+  const suggested = `layout ${existing.length + 1}`;
+  const name = (prompt('Save layout as:', suggested) || '').trim();
+  if (!name) return;
+  if (saves[name] && !confirm(`Overwrite existing layout "${name}"?`)) return;
+  saveNamedSnapshot(name);
+  renderSavedList();
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  if (!confirm('Reset all items to the starting fleet layout?')) return;
+  items = STARTING_FLEET.map((m, i) => ({ id: i + 1, ...m }));
+  nextId = items.length + 1;
+  selectedId = null;
+  hiddenDist.clear();
+  render();
+  renderSidePanel();
+  persistCurrent();
+});
+document.getElementById('btnClear').addEventListener('click', () => {
+  if (!items.length) return;
+  if (!confirm('Clear all items?')) return;
+  items = [];
+  selectedId = null;
+  hiddenDist.clear();
+  render();
+  renderSidePanel();
+  persistCurrent();
+});
+
+// Toggles
+const btnSnap = document.getElementById('btnSnap');
+btnSnap.addEventListener('click', () => {
+  snap = !snap;
+  btnSnap.classList.toggle('on', snap);
+  btnSnap.textContent = `Snap 1 ft: ${snap ? 'on' : 'off'}`;
+});
+const btnGrid = document.getElementById('btnGrid');
+btnGrid.addEventListener('click', () => {
+  showGrid = !showGrid;
+  btnGrid.classList.toggle('on', showGrid);
+  btnGrid.textContent = `Grid: ${showGrid ? 'on' : 'off'}`;
+  render();
+});
+const btnDistAll = document.getElementById('btnDistAll');
+btnDistAll.addEventListener('click', () => {
+  showAllDistances = !showAllDistances;
+  btnDistAll.classList.toggle('on', showAllDistances);
+  btnDistAll.textContent = `Distances for all: ${showAllDistances ? 'on' : 'off'}`;
+  render();
+});
+
+// First paint
+render();
+renderSidePanel();
+</script>
+</body>
+</html>
